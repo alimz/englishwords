@@ -1,0 +1,45 @@
+# Used with a unique, disposable Compose project by make test-e2e.
+x-test-settings: &test-settings
+  APP_ENV: test
+  DATABASE_URL: postgresql+asyncpg://e2e:e2e-local-only@db:5432/englishwords_e2e
+  ALLOWED_ORIGINS: '["http://127.0.0.1:${WEB_PORT:-18080}"]'
+  TRUSTED_HOSTS: '["127.0.0.1","localhost"]'
+  COOKIE_SECURE: "false"
+  DICTIONARY_PROVIDER: free
+  DICTIONARY_API_KEY: ""
+  TTS_API_KEY: ""
+  AUTH_LIMIT: "100"
+
+services:
+  db:
+    environment:
+      POSTGRES_DB: englishwords_e2e
+      POSTGRES_USER: e2e
+      POSTGRES_PASSWORD: e2e-local-only
+
+  migrate:
+    environment:
+      <<: *test-settings
+
+  seed:
+    image: englishwords-backend:local
+    environment:
+      <<: *test-settings
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/scripts/fixtures/vocabulary.csv:/fixtures/vocabulary.csv:ro
+    command: ["python", "-m", "scripts.import_vocabulary", "/fixtures/vocabulary.csv"]
+    restart: "no"
+
+  backend:
+    environment:
+      <<: *test-settings
+      E2E_BIND: 0.0.0.0
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+    volumes:
+      - ./backend/scripts/e2e_server.py:/service/scripts/e2e_server.py:ro
+    command: ["python", "-m", "scripts.e2e_server"]

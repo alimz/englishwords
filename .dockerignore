@@ -1,0 +1,12 @@
+**
+!frontend/
+!frontend/**
+!infrastructure/
+!infrastructure/nginx/
+!infrastructure/nginx/default.conf
+frontend/.env*
+frontend/node_modules/
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+frontend/coverage/

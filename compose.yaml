@@ -1,0 +1,113 @@
+name: englishwords
+
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-development}
+  APP_NAME: ${APP_NAME:-Essential English Words}
+  APP_VERSION: ${APP_VERSION:-2.0.0}
+  DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql+asyncpg://englishwords:local-development-password@db:5432/englishwords}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+  DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+  SESSION_HOURS: ${SESSION_HOURS:-168}
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  ALLOWED_ORIGINS: '${ALLOWED_ORIGINS:-["http://127.0.0.1:8080","http://localhost:8080"]}'
+  TRUSTED_HOSTS: '${TRUSTED_HOSTS:-["127.0.0.1","localhost"]}'
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  DICTIONARY_PROVIDER: ${DICTIONARY_PROVIDER:-free}
+  DICTIONARY_API_KEY: ${DICTIONARY_API_KEY:-}
+  DICTIONARY_RESULT_LIMIT: ${DICTIONARY_RESULT_LIMIT:-3}
+  TTS_API_KEY: ${TTS_API_KEY:-}
+  EXTERNAL_CONNECT_TIMEOUT: ${EXTERNAL_CONNECT_TIMEOUT:-2}
+  EXTERNAL_READ_TIMEOUT: ${EXTERNAL_READ_TIMEOUT:-5}
+  EXTERNAL_CACHE_SECONDS: ${EXTERNAL_CACHE_SECONDS:-600}
+  PROVIDER_LIMIT: ${PROVIDER_LIMIT:-30}
+  AUTH_LIMIT: ${AUTH_LIMIT:-10}
+  AUTH_WINDOW_SECONDS: ${AUTH_WINDOW_SECONDS:-900}
+  REQUEST_MAX_BYTES: ${REQUEST_MAX_BYTES:-16384}
+
+x-backend: &backend
+  image: englishwords-backend:local
+  build:
+    context: ./backend
+    args:
+      PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim-bookworm}
+  init: true
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-englishwords}
+      POSTGRES_USER: ${POSTGRES_USER:-englishwords}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-development-password}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *backend
+    environment:
+      <<: *app-environment
+      LEGACY_TIMESTAMP_TIMEZONE: ${LEGACY_TIMESTAMP_TIMEZONE:-}
+      DICTIONARY_PROVIDER: disabled
+      DICTIONARY_API_KEY: ""
+      TTS_API_KEY: ""
+      DATABASE_URL: ${COMPOSE_MIGRATION_DATABASE_URL:-${COMPOSE_DATABASE_URL:-postgresql+asyncpg://englishwords:local-development-password@db:5432/englishwords}}
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    <<: *backend
+    environment:
+      <<: *app-environment
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=2).close()"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE:-node:24-bookworm-slim}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

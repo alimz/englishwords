@@ -1,0 +1,8 @@
+User-agent: *
+Disallow: /api/
+Disallow: /books
+Disallow: /vocabulary
+Disallow: /study
+Disallow: /progress
+Disallow: /settings
+Sitemap: https://englishwords.ir/sitemap.xml

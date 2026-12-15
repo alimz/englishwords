@@ -1,0 +1,13 @@
+**
+!app/
+!app/**
+!migrations/
+!migrations/**
+!scripts/
+!scripts/__init__.py
+!scripts/import_vocabulary.py
+!alembic.ini
+!pyproject.toml
+!poetry.lock
+**/__pycache__/
+**/*.py[cod]
